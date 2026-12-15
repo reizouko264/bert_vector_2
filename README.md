@@ -36,7 +36,11 @@ python -m http.server
 - `tools/convert_model.py`: 配布元の重みを `model/` の形式に変換するスクリプト(通常は使いません)
 - `tools/build_word_vectors.py`: 近い単語を探すためのベクトルを作るスクリプト(通常は使いません)
 
-## モデルとライセンス
+## ライセンス
+
+`model/` を除くコードと文書は MIT License です(全文は [LICENSE](LICENSE))。`model/` のファイルには、次に示すとおり Apache License 2.0 が適用されます。
+
+### モデルのライセンス
 
 `model/` のファイルは、Google が公開している [google/bert_uncased_L-2_H-128_A-2](https://huggingface.co/google/bert_uncased_L-2_H-128_A-2) をもとにしています。ライセンスは Apache License 2.0 です(全文は [model/LICENSE](model/LICENSE))。
 
