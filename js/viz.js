@@ -69,10 +69,10 @@ export const hideTip = () => { tip.hidden = true; };
 export class HoverGroup {
   constructor() { this.views = []; }
   add(view) { this.views.push(view); return view; }
-  set(d, e) {
+  set(d, e, source) {
     for (const v of this.views) v.mark(d);
     if (d < 0) { hideTip(); return; }
-    const rows = this.views.filter((v) => v.label)
+    const rows = this.views.filter((v) => v.label && (v.inTip || v === source))
       .map((v) => h('div', {}, h('span', {}, v.label), h('b', {}, signed(v.read(d), v.digits ?? 3))));
     showTip(e, h('div', { class: 'tip-title' }, `次元 ${d + 1}`), ...rows);
   }
@@ -82,7 +82,7 @@ export class HoverGroup {
  * 16×8 の画像。
  * @param shown 色にする値 / @param read ツールチップに出す元の値
  */
-export function fingerprint({ shown, read = shown, limit = VALUE_LIMIT, label, digits, group, alt }) {
+export function fingerprint({ shown, read = shown, limit = VALUE_LIMIT, label, digits, group, alt, inTip = true }) {
   const canvas = h('canvas', { width: COLS, height: ROWS, role: 'img', 'aria-label': alt ?? `${label} の 128 次元ベクトル` });
   const ctx = canvas.getContext('2d'), img = ctx.createImageData(COLS, ROWS);
   for (let i = 0; i < DIM; i++) img.data.set([...diverging(shown[i] / limit), 255], i * 4);
@@ -90,8 +90,8 @@ export function fingerprint({ shown, read = shown, limit = VALUE_LIMIT, label, d
   const marker = h('i', { class: 'marker', hidden: true });
   const el = h('div', { class: 'fp' }, canvas, marker);
   if (group) {
-    group.add({
-      label, digits, read: (d) => read[d],
+    const view = group.add({
+      label, digits, inTip, read: (d) => read[d],
       mark(d) {
         marker.hidden = d < 0;
         marker.style.left = `${((d % COLS) / COLS) * 100}%`;
@@ -101,7 +101,7 @@ export function fingerprint({ shown, read = shown, limit = VALUE_LIMIT, label, d
     el.addEventListener('pointermove', (e) => {
       const r = canvas.getBoundingClientRect();
       const x = Math.floor(((e.clientX - r.left) / r.width) * COLS), y = Math.floor(((e.clientY - r.top) / r.height) * ROWS);
-      group.set(x >= 0 && x < COLS && y >= 0 && y < ROWS ? y * COLS + x : -1, e);
+      group.set(x >= 0 && x < COLS && y >= 0 && y < ROWS ? y * COLS + x : -1, e, view);
     });
     el.addEventListener('pointerleave', () => group.set(-1));
   }

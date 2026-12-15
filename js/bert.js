@@ -55,13 +55,6 @@ export class Bert {
       this.w[name] = all.subarray(offset, offset + shape.reduce((a, b) => a * b, 1));
     }
     this.table = this.w['embeddings.word_embeddings.weight'];
-    this.vocabSize = this.table.length / DIM;
-    this.norms = new Float32Array(this.vocabSize);
-    for (let i = 0; i < this.vocabSize; i++) {
-      let s = 0;
-      for (let d = 0; d < DIM; d++) s += this.table[i * DIM + d] ** 2;
-      this.norms[i] = Math.sqrt(s);
-    }
   }
 
   /** @returns {Float32Array[]} [単語埋め込み, 入力, 1層後, 2層後]。それぞれ トークン数 × 128 */
@@ -112,15 +105,19 @@ export class Bert {
     return norm(dense(ff, 'output.dense', FF, DIM), att, 'output.LayerNorm');
   }
 
-  /** 語彙全体とのコサイン類似度 */
-  similarities(vec) {
-    const nv = norm(vec), out = new Float32Array(this.vocabSize);
-    for (let i = 0; i < this.vocabSize; i++) {
-      let s = 0;
-      for (let d = 0, o = i * DIM; d < DIM; d++) s += vec[d] * this.table[o + d];
-      out[i] = s / (nv * this.norms[i] || 1);
-    }
+  /** 各単語の、単語そのもののベクトル */
+  staticRows(ids) {
+    const out = new Float32Array(ids.length * DIM);
+    ids.forEach((id, r) => out.set(this.table.subarray(id * DIM, (id + 1) * DIM), r * DIM));
     return out;
+  }
+
+  /** 各単語が文の position 番目にあるときの、入力の段階のベクトル */
+  inputRows(ids, position) {
+    const W = this.w, x = this.staticRows(ids);
+    const pos = W['embeddings.position_embeddings.weight'], type = W['embeddings.token_type_embeddings.weight'];
+    for (let k = 0; k < x.length; k++) x[k] += pos[position * DIM + (k % DIM)] + type[k % DIM];
+    return addNorm(x, null, ids.length, W['embeddings.LayerNorm.weight'], W['embeddings.LayerNorm.bias']);
   }
 }
 

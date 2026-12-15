@@ -15,6 +15,7 @@
   <p>英語の単語や文を BERT-tiny で 128 個の数値に変換し、16×8 の画像にして見比べます。計算はすべてブラウザの中で行い、入力した文は外部に送信しません。</p>
   <nav role="tablist" aria-label="機能">
     <button role="tab" id="tab-compare" aria-controls="compare">比べる</button>
+    <button role="tab" id="tab-search" aria-controls="search">似た単語を探す</button>
     <button role="tab" id="tab-context" aria-controls="context">文脈で変わる</button>
     <button role="tab" id="tab-arith" aria-controls="arith">足し引きする</button>
     <button role="tab" id="tab-map" aria-controls="map">まとめて見る</button>
@@ -38,8 +39,17 @@
     <details id="cmp-detail"><summary>128 次元を棒グラフと数値で見る</summary><div></div></details>
   </section>
 
+  <section id="search" role="tabpanel" aria-labelledby="tab-search">
+    <p class="lead">入力した単語とベクトルの向きが近い単語を、約 2 万 2 千語の中から探します。結果の単語をクリックすると、その単語で探し直します。</p>
+    <div class="examples" data-for="search"></div>
+    <div class="pair">
+      <div><label for="sea-text">単語</label><input id="sea-text" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="sea-tokens"></div></div>
+    </div>
+    <div id="sea-out" aria-live="polite"></div>
+  </section>
+
   <section id="context" role="tabpanel" aria-labelledby="tab-context">
-    <p class="lead">同じ単語でも、BERT の中を進むにつれて周りの単語の影響を受け、ベクトルが変わっていきます。調べたい単語をクリックしてください。</p>
+    <p class="lead">同じ単語でも、BERT の中を進むにつれて周りの単語の影響を受け、ベクトルが変わっていきます。各段階でどの単語に近いかも表示します。調べたい単語をクリックしてください。</p>
     <div class="examples" data-for="context"></div>
     <div class="pair">
       <div><label for="ctx-a">文 1</label><input id="ctx-a" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="ctx-a-tokens"></div></div>

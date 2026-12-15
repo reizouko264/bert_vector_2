@@ -1,12 +1,13 @@
 import { Tokenizer } from './tokenizer.js';
 import { Bert, DIM, cosine, dot, meanRows, norm, pca2, unit } from './bert.js';
+import { WordIndex } from './words.js';
 import {
   CONTRIB_LIMIT, HoverGroup, bars, emptyPrint, fingerprint, fmt, h, hideTip, onThemeChange, scaled, scatter, sequential, showTip, signed,
 } from './viz.js';
 
 const $ = (id) => document.getElementById(id);
 const STAGES = ['単語そのもの', '入力', '1 層後', '2 層後'];
-let tokenizer, bert;
+let tokenizer, bert, words;
 
 // ---- モデル ----
 async function fetchOk(url) {
@@ -39,6 +40,7 @@ async function load() {
   if (weights.byteLength !== total) throw new Error('モデルのファイルサイズが一致しません');
   tokenizer = new Tokenizer(vocab);
   bert = new Bert(manifest, weights);
+  words = new WordIndex(tokenizer, bert);
 }
 
 const cache = new Map();
@@ -78,6 +80,17 @@ const op = (s) => h('div', { class: 'op' }, s);
 const score = (value, text) => h('div', { class: 'score' }, h('span', { class: 'big' }, value), h('span', {}, text));
 const note = (text) => h('p', { class: 'note' }, text);
 
+/** 近い単語の順位表。mark は { 単語の ID: [行の種類, 説明] } */
+const rankTable = (list, mark = {}, { onPick, group } = {}) => h('table', { class: 'rank' }, h('tbody', {}, list.map(({ id, word, sim, rank }) => {
+  const [kind, text] = mark[id] ?? ['', ''], v = group && bert.staticRows([id]);
+  return h('tr', { class: kind },
+    h('td', { class: 'num' }, rank),
+    group && h('td', {}, fingerprint({ shown: scaled(v), read: v, label: word, group, inTip: false })),
+    h('th', { scope: 'row', class: 'num' }, onPick ? h('button', { type: 'button', class: 'link', onclick: () => onPick(word) }, word) : word),
+    h('td', { class: 'num' }, fmt(sim)), h('td', { class: 'bar' }, h('i', { style: `width:${Math.max(0, sim) * 100}%` })),
+    h('td', {}, text));
+})));
+
 // ---- 比べる ----
 const cmp = { stage: 0, mode: 'contrib' };
 let cmpScores;
@@ -115,7 +128,35 @@ function renderCompare() {
       h('thead', {}, h('tr', {}, ['次元', 'A', 'B', '寄与'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, rows))));
 }
 
+// ---- 似た単語を探す ----
+function renderSearch() {
+  const r = analyze($('sea-text').value);
+  showTokens($('sea-tokens'), r);
+  if (!r) { $('sea-out').replaceChildren(note('英語の単語を入力すると、結果が出ます。')); return; }
+  const v = pooled(r, 0), group = new HoverGroup(), used = new Set(r.ids.slice(1, -1));
+  const list = words.nearest(v, 0, 20, { exclude: used });
+  const query = figure(r.text, fingerprint({ shown: scaled(v), read: v, label: r.text, group }));
+  const onPick = (word) => { $('sea-text').value = word; renderSearch(); $('sea-text').focus(); };
+  $('sea-out').replaceChildren(h('div', { class: 'search-result' },
+    h('div', {}, query, note('文脈の影響を受けていない「単語そのもののベクトル」で比べています。意味が似た語だけでなく、反対語や、同じ場面で使われる語も上位に来ます。')),
+    h('div', {}, h('h3', {}, `${r.text} に近い単語`), rankTable(list, {}, { onPick, group }))));
+}
+
 // ---- 文脈で変わる ----
+let wordsError = '';
+/** このタブを開いたときに、順位を出すためのデータを読み込む */
+async function loadContextWords() {
+  if (!words || words.ready || $('context').hidden) return;
+  wordsError = '';
+  try { await words.load(); } catch (e) { console.error(e); wordsError = '近い単語のデータを読み込めませんでした。タブを開き直してください。'; }
+  renderContext();
+}
+function miniRank(v, stage, selfIds) {
+  if (!words.ready && stage > 1) return h('p', { class: 'note' }, wordsError || '近い単語を読み込んでいます…');
+  return h('ol', { class: 'mini' }, words.nearest(v, stage, 8, { exclude: selfIds })
+    .map(({ word, sim }) => h('li', {}, h('span', {}, word), h('b', {}, fmt(sim, 2)))));
+}
+
 const ctx = { a: { text: '', index: -1 }, b: { text: '', index: -1 } };
 /** 調べる単語を決める。入力が変わっても、なるべく同じ単語を選び続ける。 */
 function pick(side, r, fallback) {
@@ -150,13 +191,14 @@ function renderContext() {
   const groups = STAGES.map(() => new HoverGroup());
   for (const [r, w, name] of [[ra, wa, '文 1'], [rb, wb, '文 2']]) {
     if (!r) continue;
-    const base = wordVec(r, w, 0);
+    const base = wordVec(r, w, 0), selfIds = new Set(r.ids.slice(w.start, w.end));
     grid.append(h('div', { class: 'row-title' }, `${name} の `, h('b', { class: 'num' }, w.text)));
     STAGES.forEach((stage, s) => {
       const v = wordVec(r, w, s);
       grid.append(h('div', {}, h('div', { class: 'sub stage-name' }, stage),
         fingerprint({ shown: scaled(v), read: v, label: `${name} の ${w.text}`, group: groups[s], alt: `${name} の ${w.text}、${stage}` }),
-        h('div', { class: 'sub' }, s ? ['単語そのものとの類似度 ', h('b', {}, fmt(cosine(base, v), 2))] : 'ここが出発点')));
+        h('div', { class: 'sub' }, s ? ['単語そのものとの類似度 ', h('b', {}, fmt(cosine(base, v), 2))] : 'ここが出発点'),
+        h('div', { class: 'mini-title' }, '近い単語'), miniRank(v, s, selfIds)));
     });
   }
   if (ra && rb) {
@@ -167,7 +209,8 @@ function renderContext() {
   }
   const foot = note('「入力」の段階では、まだ周りの単語を見ていません。同じ単語なら、ここで出る違いは文の中の位置によるものです。周りの単語が影響するのは 1 層後からです。');
   foot.style.marginTop = '20px';
-  $('ctx-out').replaceChildren(grid, foot);
+  $('ctx-out').replaceChildren(grid, foot,
+    note('「近い単語」は、各単語を 1 語だけで BERT に通し、同じ段階のベクトル同士で比べた順位です(単語そのものの段階は、元のベクトル同士)。調べている単語自身は除いています。'));
 }
 
 // ---- 足し引きする ----
@@ -222,19 +265,11 @@ function renderArith() {
     }
   }
 
-  // 語彙全体での順位。記号・単語の断片・特殊トークンは除く
-  const sims = bert.similarities(result), used = new Set(terms.flatMap((t) => t.r.ids.slice(1, -1)));
-  const targetId = target?.ids.length === 3 ? target.ids[1] : -1, order = [];
-  tokenizer.tokens.forEach((t, i) => {
-    if ((/^[a-z]{2,}$/.test(t) || t === 'a' || t === 'i') && (showUsed || !used.has(i))) order.push(i);
-  });
-  order.sort((x, y) => sims[y] - sims[x]);
-  const row = (i, rank) => h('tr', { class: `${used.has(i) ? 'used' : ''} ${i === targetId ? 'target' : ''}` },
-    h('td', { class: 'num' }, rank), h('th', { scope: 'row', class: 'num' }, tokenizer.tokens[i]),
-    h('td', { class: 'num' }, fmt(sims[i])), h('td', { class: 'bar' }, h('i', { style: `width:${Math.max(0, sims[i]) * 100}%` })),
-    h('td', {}, used.has(i) ? '式の単語' : i === targetId ? '比べる単語' : ''));
-  const top = order.slice(0, 10).map((i, k) => row(i, k + 1)), targetRank = order.indexOf(targetId);
-  if (targetRank >= 10) top.push(row(targetId, targetRank + 1));
+  const used = new Set(terms.flatMap((t) => t.r.ids.slice(1, -1)));
+  const targetId = target?.ids.length === 3 ? target.ids[1] : -1;
+  const mark = { [targetId]: ['target', '比べる単語'] };
+  for (const id of used) mark[id] = ['used', '式の単語'];
+  const list = words.nearest(result, 0, 10, { exclude: showUsed ? null : used, also: targetId });
   const toggle = h('input', {
     type: 'checkbox', id: 'ari-used', checked: showUsed,
     onchange: (e) => { showUsed = e.target.checked; renderArith(); $('ari-used').focus(); },
@@ -242,7 +277,7 @@ function renderArith() {
   out.push(h('h3', {}, '計算結果に近い単語'),
     note('計算結果は元の単語の近くに残りやすいため、式に使った単語が上位に来ることがよくあります。'),
     h('label', { style: 'font-weight:400' }, toggle, ' 式に使った単語も表示する'),
-    h('table', { class: 'rank' }, h('tbody', {}, top)));
+    rankTable(list, mark));
   $('ari-out').replaceChildren(...out);
 }
 
@@ -289,9 +324,12 @@ const EXAMPLES = {
     ['似た意味の文', 'The cat is sleeping on the sofa.', 'A kitten is napping on the couch.'],
     ['違う話題の文', 'The cat is sleeping on the sofa.', 'The stock market fell sharply today.'],
   ] },
+  search: { fields: ['sea-text'], render: renderSearch, items: [
+    'beautiful', 'apple', 'doctor', 'tokyo', 'run', 'january',
+  ].map((w) => [w, w]) },
   context: { fields: ['ctx-a', 'ctx-b'], render: renderContext, items: [
-    ['bank(川岸 / 銀行)', 'He sat on the river bank and watched the water.', 'She deposited money in her bank account.', 'bank'],
     ['apple(果物 / 会社)', 'I ate an apple and a banana.', 'The apple computer was released by the company.', 'apple'],
+    ['bank(川岸 / 銀行)', 'He sat on the river bank and watched the water.', 'She deposited money in her bank account.', 'bank'],
     ['bat(コウモリ / バット)', 'A bat flew out of the dark cave.', 'He hit the ball with a baseball bat.', 'bat'],
     ['bank(単語だけ / 文の中)', 'bank', 'She deposited money in her bank account.', 'bank'],
   ] },
@@ -336,7 +374,7 @@ function selectTab(id) {
 }
 tabs.forEach((t, i) => {
   // replaceState を使い、#compare などの位置へページが飛ばないようにする
-  const go = (tab) => { history.replaceState(null, '', `#${panelOf(tab)}`); selectTab(panelOf(tab)); };
+  const go = (tab) => { history.replaceState(null, '', `#${panelOf(tab)}`); selectTab(panelOf(tab)); loadContextWords(); };
   t.addEventListener('click', () => go(t));
   t.addEventListener('keydown', (e) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
@@ -346,7 +384,7 @@ tabs.forEach((t, i) => {
     next.focus();
   });
 });
-addEventListener('hashchange', () => selectTab(location.hash.slice(1)));
+addEventListener('hashchange', () => { selectTab(location.hash.slice(1)); loadContextWords(); });
 selectTab(location.hash.slice(1));
 
 // ---- 開始 ----
@@ -360,6 +398,7 @@ try {
   onThemeChange(() => Object.values(EXAMPLES).forEach((ex) => ex.render()));
   $('status').hidden = true;
   document.querySelector('main').hidden = false;
+  loadContextWords();
 } catch (e) {
   console.error(e);
   $('status').textContent = `読み込みに失敗しました。ページを再読み込みしてください。(${e.message})`;
