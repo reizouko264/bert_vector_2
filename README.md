@@ -1,0 +1,43 @@
+# BERT ベクトル観察室
+
+英語の単語や文を BERT-tiny で 128 次元のベクトルに変換し、16×8 の画像とコサイン類似度で比べる Web ページです。計算はすべてブラウザの中で行います。サーバーも外部ライブラリも使いません。
+
+| タブ | できること |
+|---|---|
+| 比べる | 2 つの単語や文を画像で並べ、類似度と、次元ごとの寄与や差を見る |
+| 文脈で変わる | 単語そのもののベクトルが、Transformer の各層でどう変わるかを見る |
+| 足し引きする | `king - man + woman` のような計算をして、*queen* との類似度や近い単語を見る |
+| まとめて見る | 最大 12 個の単語や文を、類似度の一覧と 2 次元の地図で見る |
+
+## 手元で動かす
+
+```
+python -m http.server
+```
+
+ブラウザで http://localhost:8000 を開きます。`index.html` を直接開いても動きません。
+
+## GitHub Pages で公開する
+
+1. このフォルダの中身を GitHub のリポジトリに push します。
+2. リポジトリの Settings → Pages で、Source を「Deploy from a branch」、ブランチを `main`、フォルダを `/ (root)` にします。
+
+ビルドは不要です。
+
+## 構成
+
+- `js/tokenizer.js`: WordPiece トークナイザー
+- `js/bert.js`: BERT の推論とベクトル演算
+- `js/viz.js`: 画像、棒グラフ、散布図
+- `js/app.js`: 画面の動き
+- `model/`: 重み(float16、約 9 MB)と語彙
+- `tools/convert_model.py`: 配布元の重みを `model/` の形式に変換するスクリプト(通常は使いません)
+
+## モデルとライセンス
+
+`model/` のファイルは、Google が公開している [google/bert_uncased_L-2_H-128_A-2](https://huggingface.co/google/bert_uncased_L-2_H-128_A-2) をもとにしています。ライセンスは Apache License 2.0 です(全文は [model/LICENSE](model/LICENSE))。
+
+元のファイルからの変更点:
+
+- `weights.bin`、`weights.json`: 重みを float16 に変換し、独自の形式で保存。事前学習用の出力層と pooler は削除
+- `vocab.txt`: 変更なし

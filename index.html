@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BERT ベクトル観察室</title>
+<meta name="description" content="英語の単語や文を BERT-tiny で 128 次元ベクトルに変換し、16×8 の画像とコサイン類似度で比べるページ">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Crect width='4' height='4' fill='%23efefef'/%3E%3Cpath fill='%23cd2d30' d='M0 0h1v1H0zM2 1h2v1H2zM1 3h1v1H1z'/%3E%3Cpath fill='%231b64be' d='M1 0h2v1H1zM0 2h2v1H0zM3 3h1v1H3z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <h1>BERT ベクトル観察室</h1>
+  <p>英語の単語や文を BERT-tiny で 128 個の数値に変換し、16×8 の画像にして見比べます。計算はすべてブラウザの中で行い、入力した文は外部に送信しません。</p>
+  <nav role="tablist" aria-label="機能">
+    <button role="tab" id="tab-compare" aria-controls="compare">比べる</button>
+    <button role="tab" id="tab-context" aria-controls="context">文脈で変わる</button>
+    <button role="tab" id="tab-arith" aria-controls="arith">足し引きする</button>
+    <button role="tab" id="tab-map" aria-controls="map">まとめて見る</button>
+  </nav>
+</header>
+
+<div id="status" role="status">モデルを読み込んでいます…</div>
+
+<main hidden>
+  <section id="compare" role="tabpanel" aria-labelledby="tab-compare">
+    <div class="examples" data-for="compare"></div>
+    <div class="pair">
+      <div><label for="cmp-a">A</label><input id="cmp-a" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="cmp-a-tokens"></div></div>
+      <div><label for="cmp-b">B</label><input id="cmp-b" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="cmp-b-tokens"></div></div>
+    </div>
+    <div class="controls">
+      <fieldset id="cmp-stage"><legend>どの段階のベクトルを比べるか(数字は A と B のコサイン類似度)</legend></fieldset>
+      <fieldset id="cmp-mode"><legend>右の画像</legend></fieldset>
+    </div>
+    <div id="cmp-out" aria-live="polite"></div>
+    <details id="cmp-detail"><summary>128 次元を棒グラフと数値で見る</summary><div></div></details>
+  </section>
+
+  <section id="context" role="tabpanel" aria-labelledby="tab-context">
+    <p class="lead">同じ単語でも、BERT の中を進むにつれて周りの単語の影響を受け、ベクトルが変わっていきます。調べたい単語をクリックしてください。</p>
+    <div class="examples" data-for="context"></div>
+    <div class="pair">
+      <div><label for="ctx-a">文 1</label><input id="ctx-a" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="ctx-a-tokens"></div></div>
+      <div><label for="ctx-b">文 2</label><input id="ctx-b" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="ctx-b-tokens"></div></div>
+    </div>
+    <div id="ctx-out" aria-live="polite"></div>
+  </section>
+
+  <section id="arith" role="tabpanel" aria-labelledby="tab-arith">
+    <p class="lead">文脈の影響を受けていない「単語そのもののベクトル」を足し引きします。式は <code>king - man + woman</code> のように書きます。</p>
+    <div class="examples" data-for="arith"></div>
+    <div class="pair">
+      <div><label for="ari-expr">式</label><input id="ari-expr" type="text" autocomplete="off" spellcheck="false" lang="en"></div>
+      <div><label for="ari-target">結果と比べる単語</label><input id="ari-target" type="text" autocomplete="off" spellcheck="false" lang="en"></div>
+    </div>
+    <div id="ari-out" aria-live="polite"></div>
+  </section>
+
+  <section id="map" role="tabpanel" aria-labelledby="tab-map">
+    <p class="lead">単語や文を 1 行に 1 つずつ、12 行まで入力できます。</p>
+    <div class="examples" data-for="map"></div>
+    <div class="map-input">
+      <div><label for="map-text">単語または文</label><textarea id="map-text" rows="8" spellcheck="false" lang="en"></textarea></div>
+      <fieldset id="map-stage"><legend>どの段階のベクトルを使うか</legend></fieldset>
+    </div>
+    <div id="map-out" aria-live="polite"></div>
+  </section>
+
+  <aside>
+    <h2>画像の見かた</h2>
+    <div class="legend"><span>負の値</span><i></i><span>正の値</span></div>
+    <ul>
+      <li>1 マスが 1 つの次元です。左上が次元 1、右下が次元 128 です。</li>
+      <li>隣り合うマスに意味のつながりはありません。形ではなく、同じ位置の色を見比べてください。</li>
+      <li>コサイン類似度は長さに左右されないので、長さをそろえてから色にしています。カーソルを合わせると、そろえる前の値が出ます。</li>
+      <li>複数のトークンに分かれる単語や文は、トークンの平均を 1 つのベクトルとして扱います。</li>
+    </ul>
+    <h2>4 つの段階</h2>
+    <dl>
+      <dt>単語そのもの</dt><dd>単語ごとに決まっているベクトル。どの文に出てきても同じです。</dd>
+      <dt>入力</dt><dd>文の何番目にあるかの情報を加え、値の大きさを整えたもの。</dd>
+      <dt>1 層後・2 層後</dt><dd>Transformer の層を通り、周りの単語の情報が混ざったもの。無関係な文同士でも類似度が高めに出るため、絶対値よりも他の組との差を見てください。</dd>
+    </dl>
+  </aside>
+</main>
+
+<footer>モデル: <a href="https://huggingface.co/google/bert_uncased_L-2_H-128_A-2">google/bert_uncased_L-2_H-128_A-2</a>(<a href="model/LICENSE">Apache License 2.0</a>)を float16 に変換して使用</footer>
+
+<script>
+  if (location.protocol === 'file:') document.getElementById('status').textContent =
+    'ファイルを直接開くと動きません。このフォルダで「python -m http.server」を実行し、http://localhost:8000 を開いてください。';
+</script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
