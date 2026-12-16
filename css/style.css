@@ -143,6 +143,15 @@ table { border-collapse: collapse; font-size: 14px; }
 
 aside { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--line); font-size: 15px; }
 aside ul { margin: 12px 0 28px; padding-left: 1.3em; max-width: 46em; }
+.callout { max-width: 46em; margin-bottom: 32px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.callout .reach-title { margin-bottom: 6px; font-size: 14px; }
+.reach-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
+.reach-row > b { width: 3em; }
+.reach-words { display: flex; flex-wrap: wrap; gap: 4px; font-size: 14px; }
+.token.focus { background: var(--ink); color: var(--page); border-color: var(--ink); }
+.reach-words .token { border-color: var(--line-strong); }
+.reach-words .blank { min-width: 3em; text-align: center; font-weight: 700; border: 2px solid var(--dot); }
+.reach-words .unseen { color: var(--ink-2); border-style: dashed; opacity: .6; }
 aside dl { margin: 0; max-width: 46em; }
 dt { font-weight: 700; }
 dd { margin: 0 0 8px; }
@@ -156,7 +165,43 @@ footer { margin-top: 40px; font-size: 14px; color: var(--ink-2); overflow-wrap: 
 .tip span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tip b { font-family: var(--mono); }
 
+/* 「BERT のしくみ」のページ */
+.article { max-width: 800px; }
+.article h1 { margin-top: 8px; }
+.article h2 { font-size: 20px; line-height: 1.4; }
+.article main section { padding-top: 40px; }
+.back { font-size: 14px; }
+.fig { margin: 20px 0; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.fig > svg { display: block; width: 100%; max-width: 480px; margin: 0 auto; }
+.fig figcaption { margin: 16px 0 0; color: var(--ink-2); white-space: normal; overflow: visible; }
+.fig text { font: 14px var(--sans); fill: var(--ink); text-anchor: middle; }
+.fig .word, .fig .word text { font: 700 14px var(--mono); }
+.fig text.sub { fill: var(--ink-2); font-size: 13px; }
+.fig .axis { fill: none; stroke: var(--line-strong); }
+.fig .group { fill: var(--mid); opacity: .6; }
+.fig .dot { fill: var(--dot); }
+.fig .arrow { fill: none; stroke: var(--ink-2); stroke-width: 1.5; marker-end: url(#ah); }
+.fig .arrow.strong { stroke: var(--ink); stroke-width: 2.5; }
+.fig .guide { fill: none; stroke: var(--line-strong); stroke-dasharray: 4 4; }
+.fig .move { fill: none; stroke-width: 3; }
+.fig .move.fruit { stroke: var(--pos); marker-end: url(#ah-fruit); }
+.fig .move.pc { stroke: var(--neg); marker-end: url(#ah-pc); }
+.fig .start { fill: var(--surface); stroke: var(--ink); stroke-width: 3; }
+.head-ink { fill: var(--ink); }
+.head-fruit { fill: var(--pos); }
+.head-pc { fill: var(--neg); }
+.embed { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 20px; }
+.embed figcaption { grid-column: 1 / -1; }
+.lookup { display: grid; grid-template-columns: auto auto auto; gap: 14px 8px; font: 13px var(--mono); }
+.lookup code { white-space: nowrap; }
+.cases { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; margin: 0 0 20px; padding: 0; list-style: none; }
+.cases li { display: flex; align-items: center; gap: 10px; line-height: 1.5; }
+.cases svg { width: 40px; height: 40px; flex: none; }
+
 @media (max-width: 720px) {
+  .fig { padding: 16px 12px; }
+  .embed, .cases { grid-template-columns: minmax(0, 1fr); }
+  .lookup { justify-content: center; margin-bottom: 16px; }
   body { padding: 20px 16px 40px; }
   h1 { font-size: 24px; }
   nav { gap: 0; }
