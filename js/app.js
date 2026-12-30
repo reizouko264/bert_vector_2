@@ -7,6 +7,7 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const STAGES = ['単語そのもの', '入力', '1 層後', '2 層後'];
+const statuses = [...document.querySelectorAll('.status')];
 let tokenizer, bert, words;
 
 // ---- モデル ----
@@ -31,11 +32,14 @@ async function fetchBytes(url, onProgress) {
 async function load() {
   const manifest = await (await fetchOk('model/weights.json')).json();
   const total = 2 * Object.values(manifest).reduce((s, t) => s + t.shape.reduce((a, b) => a * b, 1), 0);
-  const bar = h('progress', { max: total, value: 0, 'aria-label': '読み込みの進み具合' });
-  $('status').replaceChildren(`モデルを読み込んでいます(約 ${Math.round(total / 1e6)} MB)`, bar);
+  const progress = statuses.map((el) => {
+    const bar = h('progress', { max: total, value: 0, 'aria-label': '読み込みの進み具合' });
+    el.replaceChildren(`モデルを読み込んでいます(約 ${Math.round(total / 1e6)} MB)`, bar);
+    return bar;
+  });
   const [vocab, weights] = await Promise.all([
     fetchOk('model/vocab.txt').then((r) => r.text()),
-    fetchBytes('model/weights.bin', (n) => { bar.value = n; }),
+    fetchBytes('model/weights.bin', (n) => { for (const bar of progress) bar.value = n; }),
   ]);
   if (weights.byteLength !== total) throw new Error('モデルのファイルサイズが一致しません');
   tokenizer = new Tokenizer(vocab);
@@ -51,7 +55,7 @@ function analyze(text) {
   if (!cache.has(key)) {
     if (cache.size > 100) cache.clear();
     const enc = tokenizer.encode(key);
-    cache.set(key, enc.words.length ? { text: key, ...enc, layers: bert.forward(enc.ids) } : null);
+    cache.set(key, enc.words.length ? { text: key, ...enc, ...bert.forward(enc.ids) } : null);
   }
   return cache.get(key);
 }
@@ -144,15 +148,13 @@ function renderSearch() {
 
 // ---- 文脈で変わる ----
 let wordsError = '';
-/** このタブを開いたときに、順位を出すためのデータを読み込む */
+/** 「文脈で変わる」が近づいたときに、順位を出すためのデータを読み込む */
 async function loadContextWords() {
-  if (!words || words.ready || $('context').hidden) return;
-  wordsError = '';
-  try { await words.load(); } catch (e) { console.error(e); wordsError = '近い単語のデータを読み込めませんでした。タブを開き直してください。'; }
+  try { await words.load(); } catch (e) { console.error(e); wordsError = '近い単語のデータを読み込めませんでした。ページを再読み込みしてください。'; }
   renderContext();
 }
 function miniRank(v, stage, selfIds) {
-  if (!words.ready && stage > 1) return h('p', { class: 'note' }, wordsError || '近い単語を読み込んでいます…');
+  if (!words.ready && stage > 1) return h('p', { class: 'note mini-wait' }, wordsError || '近い単語を読み込んでいます…');
   return h('ol', { class: 'mini' }, words.nearest(v, stage, 8, { exclude: selfIds })
     .map(({ word, sim }) => h('li', {}, h('span', {}, word), h('b', {}, fmt(sim, 2)))));
 }
@@ -177,6 +179,26 @@ function wordButtons(side, r, chosen) {
       box.children[i].focus();
     },
   }, w.text)) : []), ...warnings(r));
+}
+/** 単語 w が、文の中のどの単語にどれだけ注目したかの表 */
+function attentionTable(r, w, name) {
+  const n = r.ids.length;
+  const cols = [{ text: '[CLS]', start: 0, end: 1, mark: true }, ...r.words, { text: '[SEP]', start: n - 1, end: n, mark: true }];
+  const kind = (c) => (c === w ? 'self' : c.mark ? 'mark' : '');
+  // 複数のトークンに分かれる単語は、注目する側を平均し、される側を合計する
+  const share = (att, c) => {
+    let s = 0;
+    for (let a = w.start; a < w.end; a++) for (let b = c.start; b < c.end; b++) s += att[a * n + b];
+    return s / (w.end - w.start);
+  };
+  return h('div', { class: 'scroll', tabindex: 0, role: 'region', 'aria-label': `${name} の ${w.text} が注目した割合` }, h('table', { class: 'matrix attention' },
+    h('thead', {}, h('tr', {}, h('td'), cols.map((c) => h('th', { scope: 'col', class: kind(c) }, c.text)))),
+    h('tbody', {}, r.attention.flatMap((heads, l) => heads.map((att, k) => h('tr', {},
+      h('th', { scope: 'row' }, `${l + 1} 層目・${k + 1} 組目`),
+      cols.map((c) => {
+        const p = share(att, c), { bg, ink } = sequential(p * 1.5); // 小さい割合の差も見えるように、少し濃くする
+        return h('td', { class: kind(c), style: c.mark ? '' : `background:${bg};color:${ink}` }, `${Math.round(p * 100)}%`);
+      })))))));
 }
 function renderContext() {
   const ra = analyze($('ctx-a').value), rb = analyze($('ctx-b').value);
@@ -210,7 +232,14 @@ function renderContext() {
   const foot = note('「入力」の段階では、まだ周りの単語を見ていません。同じ単語なら、ここで出る違いは文の中の位置によるものです。周りの単語が影響するのは 1 層後からです。');
   foot.style.marginTop = '20px';
   $('ctx-out').replaceChildren(grid, foot,
-    note('「近い単語」は、各単語を 1 語だけで BERT に通し、同じ段階のベクトル同士で比べた順位です(単語そのものの段階は、元のベクトル同士)。調べている単語自身は除いています。'));
+    note('「近い単語」は、各単語を 1 語だけで BERT に通し、同じ段階のベクトル同士で比べた順位です(単語そのものの段階は、元のベクトル同士)。調べている単語自身は除いています。'),
+    h('h3', {}, 'どの単語に注目したか(Attention)'),
+    note('調べている単語が、文の中のどの単語からどれだけ情報を集めたかの割合です。BERT-tiny が実際に計算した値で、各層に 2 組あります。'),
+    ...[[ra, wa, '文 1'], [rb, wb, '文 2']].filter(([r]) => r).flatMap(([r, w, name]) => [
+      h('div', { class: 'attention-title' }, `${name} の `, h('b', { class: 'num' }, w.text)), attentionTable(r, w, name)]),
+    h('ul', { class: 'note attention-notes' },
+      h('li', {}, '例の文では、1 層目の 1 組目は自分自身、2 組目は文全体、2 層目の 1 組目は前の単語、2 組目は後ろの単語に注目する傾向があります。'),
+      h('li', {}, '[CLS] と [SEP] は、文の始まりと終わりに自動で付く記号です。ここに注目が集まることもよくあります。')));
 }
 
 // ---- 足し引きする ----
@@ -360,34 +389,11 @@ function setupExamples() {
   }
 }
 
-// ---- タブ ----
-const tabs = [...document.querySelectorAll('[role=tab]')];
-const panelOf = (tab) => tab.getAttribute('aria-controls');
-function selectTab(id) {
-  const name = Object.hasOwn(EXAMPLES, id) ? id : 'compare';
-  for (const t of tabs) {
-    const on = panelOf(t) === name;
-    t.setAttribute('aria-selected', String(on));
-    t.tabIndex = on ? 0 : -1;
-    $(panelOf(t)).hidden = !on;
-  }
-}
-tabs.forEach((t, i) => {
-  // replaceState を使い、#compare などの位置へページが飛ばないようにする
-  const go = (tab) => { history.replaceState(null, '', `#${panelOf(tab)}`); selectTab(panelOf(tab)); loadContextWords(); };
-  t.addEventListener('click', () => go(t));
-  t.addEventListener('keydown', (e) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-    if (!step) return;
-    const next = tabs[(i + step + tabs.length) % tabs.length];
-    go(next);
-    next.focus();
-  });
-});
-addEventListener('hashchange', () => { selectTab(location.hash.slice(1)); loadContextWords(); });
-selectTab(location.hash.slice(1));
-
 // ---- 開始 ----
+// 読み込み中に読者が動かしたら、読み込み後に位置を合わせ直さない
+let moved = false;
+for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown']) addEventListener(type, () => { moved = true; }, { passive: true });
+addEventListener('hashchange', () => { moved = false; }); // 目次を押したときは合わせ直す
 try {
   await load();
   const stages = STAGES.map((s, i) => [i, s]);
@@ -396,10 +402,16 @@ try {
   segmented($('map-stage'), 'map-stage', stages, 0, (v) => { mapStage = v; renderMap(); });
   setupExamples();
   onThemeChange(() => Object.values(EXAMPLES).forEach((ex) => ex.render()));
-  $('status').hidden = true;
-  document.querySelector('main').hidden = false;
-  loadContextWords();
+  for (const el of statuses) el.hidden = true;
+  for (const el of document.querySelectorAll('.tool')) el.hidden = false;
+  // #arith などを指定して開いたときは、表示が増えてずれた位置を戻す
+  if (!moved && location.hash) $(location.hash.slice(1))?.scrollIntoView();
+  new IntersectionObserver((entries, observer) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    observer.disconnect();
+    loadContextWords();
+  }, { rootMargin: '800px' }).observe($('context'));
 } catch (e) {
   console.error(e);
-  $('status').textContent = `読み込みに失敗しました。ページを再読み込みしてください。(${e.message})`;
+  for (const el of statuses) el.textContent = `読み込みに失敗しました。ページを再読み込みしてください。(${e.message})`;
 }

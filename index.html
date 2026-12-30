@@ -4,105 +4,299 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BERT ベクトル観察室</title>
-<meta name="description" content="英語の単語や文を BERT-tiny で 128 次元ベクトルに変換し、16×8 の画像とコサイン類似度で比べるページ">
+<meta name="description" content="BERT が単語をベクトルにし、文脈に応じて変化させるしくみを、図と、実際に動く BERT-tiny で確かめるページ">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Crect width='4' height='4' fill='%23efefef'/%3E%3Cpath fill='%23cd2d30' d='M0 0h1v1H0zM2 1h2v1H2zM1 3h1v1H1z'/%3E%3Cpath fill='%231b64be' d='M1 0h2v1H1zM0 2h2v1H0zM3 3h1v1H3z'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css">
+<!-- js や css を変えたら、v の番号をすべて同じ数に上げる。ブラウザに残った古いファイルと混ざるのを防ぐため -->
+<link rel="stylesheet" href="css/style.css?v=2">
+<script type="importmap">
+{ "imports": {
+  "./js/bert.js": "./js/bert.js?v=2",
+  "./js/tokenizer.js": "./js/tokenizer.js?v=2",
+  "./js/viz.js": "./js/viz.js?v=2",
+  "./js/words.js": "./js/words.js?v=2"
+} }
+</script>
 </head>
 <body>
+<!-- 図で使い回す部品 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="head-ink" d="M0 0L10 5L0 10z"/></marker>
+    <marker id="ah-fruit" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="head-fruit" d="M0 0L10 5L0 10z"/></marker>
+    <marker id="ah-pc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="head-pc" d="M0 0L10 5L0 10z"/></marker>
+  </defs>
+  <symbol id="pic-apple" viewBox="0 0 48 48">
+    <path d="M24 15C19 10 7 12 7 25c0 10 7 19 12 19 2 0 3-1 5-1s3 1 5 1c5 0 12-9 12-19 0-13-12-15-17-10z" fill="#d6383a"/>
+    <path d="M13 22c1-3 3-4 5-4" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".7"/>
+    <path d="M24 15c0-5 1-8 3-11" fill="none" stroke="#80542f" stroke-width="3" stroke-linecap="round"/>
+    <path d="M27 11c2-6 8-7 12-6-1 5-6 8-12 6z" fill="#4b9b46"/>
+  </symbol>
+  <symbol id="pic-pc" viewBox="0 0 48 48">
+    <rect x="8" y="9" width="32" height="23" rx="2.5" fill="#59636e"/>
+    <rect x="11" y="12" width="26" height="17" fill="#a9d0f7"/>
+    <path d="M15 17h10M15 21h15M15 25h7" stroke="#1b64be" stroke-width="2" stroke-linecap="round"/>
+    <path d="M4 34h40l-2 5H6z" fill="#8b96a2"/>
+  </symbol>
+</svg>
+
 <header>
   <h1>BERT ベクトル観察室</h1>
-  <p>英語の単語や文を BERT-tiny で 128 個の数値に変換し、16×8 の画像にして見比べます。計算はすべてブラウザの中で行い、入力した文は外部に送信しません。</p>
-  <p><a href="bert.html">BERT のしくみを図で見る</a></p>
-  <nav role="tablist" aria-label="機能">
-    <button role="tab" id="tab-compare" aria-controls="compare">比べる</button>
-    <button role="tab" id="tab-search" aria-controls="search">似た単語を探す</button>
-    <button role="tab" id="tab-context" aria-controls="context">文脈で変わる</button>
-    <button role="tab" id="tab-arith" aria-controls="arith">足し引きする</button>
-    <button role="tab" id="tab-map" aria-controls="map">まとめて見る</button>
-  </nav>
+  <p>BERT は、2018 年に Google が発表した言語モデルです。まず単語をベクトル(数値の並び)に置き換え、次に文脈に応じてそのベクトルを変化させます。</p>
+  <p>このページでは、図で説明を読みながら、小さな BERT(BERT-tiny)を実際に動かして確かめられます。計算はすべてブラウザの中で行い、入力した文は外部に送信しません。</p>
 </header>
 
-<div id="status" role="status">モデルを読み込んでいます…</div>
+<nav aria-label="目次">
+  <a href="#embedding">1. Embedding</a>
+  <a href="#compare">比べる</a>
+  <a href="#search">似た単語を探す</a>
+  <a href="#relation">2. 矢印の向き</a>
+  <a href="#arith">足し引きする</a>
+  <a href="#transformer">3. Transformer</a>
+  <a href="#context">文脈で変わる</a>
+  <a href="#map">まとめて見る</a>
+  <a href="#gpt">BERT と GPT</a>
+</nav>
 
-<main hidden>
-  <section id="compare" role="tabpanel" aria-labelledby="tab-compare">
-    <div class="examples" data-for="compare"></div>
-    <div class="pair">
-      <div><label for="cmp-a">A</label><input id="cmp-a" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="cmp-a-tokens"></div></div>
-      <div><label for="cmp-b">B</label><input id="cmp-b" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="cmp-b-tokens"></div></div>
-    </div>
-    <div class="controls">
-      <fieldset id="cmp-stage"><legend>どの段階のベクトルを比べるか(数字は A と B のコサイン類似度)</legend></fieldset>
-      <fieldset id="cmp-mode"><legend>右の画像</legend></fieldset>
-    </div>
-    <div id="cmp-out" aria-live="polite"></div>
-    <details id="cmp-detail"><summary>128 次元を棒グラフと数値で見る</summary><div></div></details>
+<main>
+  <section id="embedding">
+    <h2>1. 単語をベクトルにする(Embedding)</h2>
+    <p>文を単語や、単語をさらに分けた断片(トークン)に区切り、それぞれを決まったベクトルに置き換えます。このサイトで使う BERT-tiny では、1 つの単語が 128 個の数値になります。</p>
+    <p>ベクトルは、空間の中の位置や矢印と考えられます。似た使われ方をする単語は、近い向きになる傾向があります。</p>
+    <figure class="fig embed">
+      <div class="lookup" lang="en">
+        <b>cat</b><span aria-hidden="true">→</span><code>[ 0.02, −0.06, 0.02, … ]</code>
+        <b>dog</b><span aria-hidden="true">→</span><code>[−0.04, −0.08, 0.01, … ]</code>
+        <b>tokyo</b><span aria-hidden="true">→</span><code>[−0.07, −0.02, −0.12, … ]</code>
+      </div>
+      <svg viewBox="0 0 400 266" role="img" aria-label="ベクトル空間の概念図。cat と dog の矢印は近い向き、tokyo の矢印は離れた向きを指し、動物、果物、都市がそれぞれ集まっている。">
+        <path class="axis" d="M40 10V260H390"/>
+        <ellipse class="group" cx="125" cy="62" rx="68" ry="46"/><text class="sub" x="125" y="34">動物</text>
+        <ellipse class="group" cx="290" cy="82" rx="76" ry="46"/><text class="sub" x="290" y="54">果物</text>
+        <ellipse class="group" cx="305" cy="202" rx="74" ry="46"/><text class="sub" x="305" y="240">都市</text>
+        <path class="arrow" d="M40 260L98 68"/><path class="arrow" d="M40 260L142 81"/><path class="arrow" d="M40 260L262 191"/>
+        <g class="dot"><circle cx="100" cy="62" r="5"/><circle cx="145" cy="76" r="5"/><circle cx="255" cy="84" r="5"/><circle cx="310" cy="96" r="5"/><circle cx="268" cy="189" r="5"/><circle cx="325" cy="205" r="5"/></g>
+        <g class="word" lang="en"><text x="100" y="52">cat</text><text x="152" y="66">dog</text><text x="255" y="74">banana</text><text x="315" y="86">orange</text><text x="268" y="179">tokyo</text><text x="330" y="195">paris</text></g>
+      </svg>
+      <figcaption>数値は BERT-tiny の実際の値の先頭 3 個です。図は 128 次元の空間を平面で表した概念図で、実際の位置ではありません。実際のコサイン類似度は、<i lang="en">cat</i> と <i lang="en">dog</i> が 0.34、<i lang="en">cat</i> と <i lang="en">tokyo</i> が −0.03 です。</figcaption>
+    </figure>
   </section>
 
-  <section id="search" role="tabpanel" aria-labelledby="tab-search">
+  <section id="compare">
+    <h2>比べる</h2>
+    <p class="lead">2 つの単語や文をベクトルに変換し、画像とコサイン類似度で比べます。コサイン類似度は、向きが同じなら 1、無関係なら 0 に近い値になります。</p>
+    <div class="status">モデルを読み込んでいます…</div>
+    <div class="tool" hidden>
+      <div class="examples" data-for="compare"></div>
+      <div class="pair">
+        <div><label for="cmp-a">A</label><input id="cmp-a" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="cmp-a-tokens"></div></div>
+        <div><label for="cmp-b">B</label><input id="cmp-b" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="cmp-b-tokens"></div></div>
+      </div>
+      <div class="controls">
+        <fieldset id="cmp-stage"><legend>どの段階のベクトルを比べるか(数字は A と B のコサイン類似度)</legend></fieldset>
+        <dl class="stage-help">
+          <dt>単語そのもの</dt><dd>単語ごとに決まっているベクトル。どの文に出てきても同じです。</dd>
+          <dt>入力</dt><dd>文の何番目にあるかの情報を加え、値の大きさを整えたもの。</dd>
+          <dt>1 層後・2 層後</dt><dd>周りの単語の情報が混ざったもの。混ぜる処理を Transformer の層といい、BERT-tiny では 2 回繰り返します(<a href="#transformer">詳しくは 3 で説明します</a>)。無関係な文同士でも類似度が高めに出るため、絶対値よりも他の組との差を見てください。</dd>
+        </dl>
+        <fieldset id="cmp-mode"><legend>右の画像</legend></fieldset>
+      </div>
+      <div id="cmp-out" aria-live="polite"></div>
+      <details id="cmp-detail"><summary>128 次元を棒グラフと数値で見る</summary><div></div></details>
+      <aside>
+        <h3>画像の見かた</h3>
+        <div class="legend"><span>負の値</span><i></i><span>正の値</span></div>
+        <ul>
+          <li>1 マスが 1 つの次元です。左上が次元 1、右下が次元 128 です。</li>
+          <li>隣り合うマスに意味のつながりはありません。形ではなく、同じ位置の色を見比べてください。</li>
+          <li>コサイン類似度は長さに左右されないので、長さをそろえてから色にしています。カーソルを合わせると、そろえる前の値が出ます。</li>
+          <li>複数のトークンに分かれる単語や文は、トークンの平均を 1 つのベクトルとして扱います。</li>
+        </ul>
+      </aside>
+    </div>
+  </section>
+
+  <section id="search">
+    <h2>似た単語を探す</h2>
     <p class="lead">入力した単語とベクトルの向きが近い単語を、約 2 万 2 千語の中から探します。結果の単語をクリックすると、その単語で探し直します。</p>
-    <div class="examples" data-for="search"></div>
-    <div class="pair">
-      <div><label for="sea-text">単語</label><input id="sea-text" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="sea-tokens"></div></div>
+    <div class="status">モデルを読み込んでいます…</div>
+    <div class="tool" hidden>
+      <div class="examples" data-for="search"></div>
+      <div class="pair">
+        <div><label for="sea-text">単語</label><input id="sea-text" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="sea-tokens"></div></div>
+      </div>
+      <div id="sea-out" aria-live="polite"></div>
     </div>
-    <div id="sea-out" aria-live="polite"></div>
   </section>
 
-  <section id="context" role="tabpanel" aria-labelledby="tab-context">
-    <p class="lead">同じ単語でも、BERT の中を進むにつれて周りの単語の影響を受け、ベクトルが変わっていきます。各段階でどの単語に近いかも表示します。調べたい単語をクリックしてください。</p>
-    <div class="examples" data-for="context"></div>
-    <div class="pair">
-      <div><label for="ctx-a">文 1</label><input id="ctx-a" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="ctx-a-tokens"></div></div>
-      <div><label for="ctx-b">文 2</label><input id="ctx-b" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="ctx-b-tokens"></div></div>
-    </div>
-    <div id="ctx-out" aria-live="polite"></div>
+  <section id="relation">
+    <h2>2. 単語どうしの関係は、矢印の向きに表れる</h2>
+    <p>国から首都へ向かう矢印を引くと、<i lang="en">japan</i> → <i lang="en">tokyo</i> と <i lang="en">france</i> → <i lang="en">paris</i> は似た向きになり、平行に近い関係になります。「国と首都」という同じ関係が、似た向きの差として表れるためです。</p>
+    <figure class="fig">
+      <svg viewBox="0 0 400 266" role="img" aria-label="ベクトル空間の概念図。japan から tokyo への矢印と、france から paris への矢印が平行に並んでいる。">
+        <path class="axis" d="M40 10V260H390"/>
+        <path class="guide" d="M85 185L215 225M175 60L305 100"/>
+        <path class="arrow strong" d="M89 179.5L170 67"/><path class="arrow strong" d="M219 219.5L300 107"/>
+        <g class="dot"><circle cx="85" cy="185" r="6"/><circle cx="175" cy="60" r="6"/><circle cx="215" cy="225" r="6"/><circle cx="305" cy="100" r="6"/></g>
+        <g class="word" lang="en"><text x="85" y="208">france</text><text x="175" y="46">paris</text><text x="215" y="248">japan</text><text x="305" y="86">tokyo</text></g>
+        <text class="sub" x="112" y="112" style="text-anchor:end">首都へ</text><text class="sub" x="276" y="172" style="text-anchor:start">首都へ</text>
+      </svg>
+      <figcaption>平行な関係を強調した概念図です。実際の 128 次元では完全な平行ではなく、2 本の矢印のコサイン類似度は 0.58 です(1 なら同じ向き、0 なら無関係)。無関係な <i lang="en">king</i> → <i lang="en">queen</i> と <i lang="en">japan</i> → <i lang="en">tokyo</i> では 0.02 です。</figcaption>
+    </figure>
+    <p>そのため、<code>paris - france + japan</code> を計算すると <i lang="en">tokyo</i> に近いベクトルになります。</p>
   </section>
 
-  <section id="arith" role="tabpanel" aria-labelledby="tab-arith">
+  <section id="arith">
+    <h2>足し引きする</h2>
     <p class="lead">文脈の影響を受けていない「単語そのもののベクトル」を足し引きします。式は <code>king - man + woman</code> のように書きます。</p>
-    <div class="examples" data-for="arith"></div>
-    <div class="pair">
-      <div><label for="ari-expr">式</label><input id="ari-expr" type="text" autocomplete="off" spellcheck="false" lang="en"></div>
-      <div><label for="ari-target">結果と比べる単語</label><input id="ari-target" type="text" autocomplete="off" spellcheck="false" lang="en"></div>
+    <div class="status">モデルを読み込んでいます…</div>
+    <div class="tool" hidden>
+      <div class="examples" data-for="arith"></div>
+      <div class="pair">
+        <div><label for="ari-expr">式</label><input id="ari-expr" type="text" autocomplete="off" spellcheck="false" lang="en"></div>
+        <div><label for="ari-target">結果と比べる単語</label><input id="ari-target" type="text" autocomplete="off" spellcheck="false" lang="en"></div>
+      </div>
+      <div id="ari-out" aria-live="polite"></div>
     </div>
-    <div id="ari-out" aria-live="polite"></div>
   </section>
 
-  <section id="map" role="tabpanel" aria-labelledby="tab-map">
+  <section id="transformer">
+    <h2>3. 文脈に応じて意味をはっきりさせる(Transformer)</h2>
+    <p>Embedding の時点では、<i lang="en">apple</i> は果物でも会社でも同じベクトルです。文脈に合った意味にするには、周りの単語の情報が必要です。その情報を混ぜるしくみが Transformer です。</p>
+
+    <h3>単語のベクトルが、文脈に合った方向へ動く</h3>
+    <p>果物の文では、<i lang="en">banana</i> などの情報が混ざり、<i lang="en">apple</i> のベクトルは果物に関係する方向へ動きます。コンピュータの文では、<i lang="en">computer</i> などの情報が混ざり、別の方向へ動きます。</p>
+    <figure class="fig">
+      <ul class="cases" lang="en">
+        <li><svg aria-hidden="true"><use href="#pic-apple"/></svg><span>I ate an <b>apple</b> and a banana.</span></li>
+        <li><svg aria-hidden="true"><use href="#pic-pc"/></svg><span>The <b>apple</b> computer was released by the company.</span></li>
+      </ul>
+      <svg viewBox="0 0 400 310" role="img" aria-label="ベクトル空間の概念図。同じ位置から始まった apple が、果物の文では fruit や banana の近くへ、コンピュータの文では computer や software の近くへ動く。">
+        <path class="axis" d="M20 10V290H390"/>
+        <ellipse class="group" cx="112" cy="100" rx="84" ry="80"/><text class="sub" x="112" y="38">果物</text>
+        <ellipse class="group" cx="298" cy="100" rx="88" ry="80"/><text class="sub" x="298" y="38">コンピュータ</text>
+        <use href="#pic-apple" x="88" y="72" width="56" height="56"/>
+        <use href="#pic-pc" x="264" y="72" width="56" height="56"/>
+        <g class="dot"><circle cx="62" cy="82" r="4"/><circle cx="66" cy="136" r="4"/><circle cx="346" cy="82" r="4"/><circle cx="338" cy="136" r="4"/></g>
+        <g class="word" lang="en"><text x="62" y="72">fruit</text><text x="72" y="154">banana</text><text x="342" y="72">computer</text><text x="334" y="154">software</text></g>
+        <path class="move fruit" d="M198 238Q180 180 139 133"/><path class="move pc" d="M212 238Q228 180 265 133"/>
+        <circle class="start" cx="205" cy="246" r="7"/>
+        <text class="word" x="205" y="272" lang="en">apple</text><text class="sub" x="222" y="250" style="text-anchor:start">Embedding の時点</text>
+      </svg>
+      <figcaption>概念図です。同じ位置から出発した <i lang="en">apple</i> が、周りの単語の影響で別々の方向へ動きます。</figcaption>
+    </figure>
+
+    <h3>全体の流れ</h3>
+    <p>BERT は、同じつくりの「層」を何段か重ねています。BERT-tiny は 2 層です。単語のベクトルは、次の 4 つの段階を順に通ります。</p>
+    <figure class="fig">
+      <svg viewBox="0 0 400 380" role="img" aria-label="ベクトルが通る 4 つの段階。単語そのもの、入力、1 層後、2 層後の順に進み、1 層後と 2 層後の手前でそれぞれ Transformer の層を通る。">
+        <rect class="box" x="16" y="10" width="124" height="36" rx="6"/><text class="strong" x="78" y="33">単語そのもの</text><text class="sub left" x="154" y="33">どの文でも同じ</text>
+        <rect class="box" x="16" y="118" width="124" height="36" rx="6"/><text class="strong" x="78" y="141">入力</text><text class="sub left" x="154" y="141">文の中の位置によって変わる</text>
+        <rect class="box" x="16" y="226" width="124" height="36" rx="6"/><text class="strong" x="78" y="249">1 層後</text><text class="sub left" x="154" y="249">文脈によって変わる</text>
+        <rect class="box" x="16" y="334" width="124" height="36" rx="6"/><text class="strong" x="78" y="357">2 層後</text><text class="sub left" x="154" y="357">文脈がさらに反映される</text>
+        <path class="arrow" d="M78 48V115"/><text class="left" x="96" y="78">位置の情報を足す</text><text class="sub left" x="96" y="97">値の大きさも整える</text>
+        <path class="arrow" d="M78 156V223"/><text class="left" x="96" y="186">Transformer の 1 層目</text><text class="sub left" x="96" y="205">周りの単語の情報を混ぜる</text>
+        <path class="arrow" d="M78 264V331"/><text class="left" x="96" y="294">Transformer の 2 層目</text><text class="sub left" x="96" y="313">混ざった情報を、もう一度混ぜる</text>
+      </svg>
+      <figcaption>枠で囲んだ 4 つが、「比べる」「文脈で変わる」「まとめて見る」に出てくる段階の名前です。</figcaption>
+    </figure>
+
+    <h3>1 つの層の中身</h3>
+    <p>1 つの層では、次の 2 つの処理を順に行います。どちらも、結果を元のベクトルに足してから、値の大きさを整えます。</p>
+    <ol>
+      <li><b>Attention</b>: 文の中の単語から情報を集めます。単語どうしの情報が混ざるのは、この処理だけです。</li>
+      <li><b>単語ごとの計算</b>(Feed Forward): 集めた情報をもとに、それぞれの単語のベクトルを個別に変換します。</li>
+    </ol>
+    <figure class="fig">
+      <svg viewBox="0 0 400 270" role="img" aria-label="1 つの層の中身。Attention ではすべての単語の間に線がつながり、続く計算では単語ごとにまっすぐ進む。">
+        <g class="word" lang="en"><text x="170" y="22">the</text><text x="260" y="22">apple</text><text x="350" y="22">computer</text></g>
+        <path class="mix" d="M170 34L170 112M170 34L260 112M170 34L350 112M260 34L170 112M260 34L260 112M260 34L350 112M350 34L170 112M350 34L260 112M350 34L350 112"/>
+        <g class="dot"><circle cx="170" cy="34" r="6"/><circle cx="260" cy="34" r="6"/><circle cx="350" cy="34" r="6"/><circle cx="170" cy="112" r="6"/><circle cx="260" cy="112" r="6"/><circle cx="350" cy="112" r="6"/><circle cx="170" cy="232" r="6"/><circle cx="260" cy="232" r="6"/><circle cx="350" cy="232" r="6"/></g>
+        <path class="arrow" d="M170 118V150"/><path class="arrow" d="M170 184V224"/><path class="arrow" d="M260 118V150"/><path class="arrow" d="M260 184V224"/><path class="arrow" d="M350 118V150"/><path class="arrow" d="M350 184V224"/>
+        <rect class="box" x="138" y="152" width="64" height="32" rx="6"/><text x="170" y="173">計算</text><rect class="box" x="228" y="152" width="64" height="32" rx="6"/><text x="260" y="173">計算</text><rect class="box" x="318" y="152" width="64" height="32" rx="6"/><text x="350" y="173">計算</text>
+        <text class="strong left" x="6" y="70">① Attention</text><text class="sub left" x="6" y="90">単語をまたぐ</text>
+        <text class="strong left" x="6" y="164">② 単語ごと</text><text class="sub left" x="6" y="184">またがない</text>
+        <text class="sub" x="260" y="260">次の段階のベクトル</text>
+      </svg>
+      <figcaption>3 語だけの例です。線は情報の流れを表します。</figcaption>
+    </figure>
+    <p>2 層目が受け取るのは、1 層目で周りの情報が混ざったあとのベクトルです。層を重ねると、混ざった情報をもとにさらに情報を集められるので、より複雑な文脈を反映できます。</p>
+
+    <h3>どの単語にどれだけ注目するか(Attention)</h3>
+    <p>Attention は、すべての単語から同じだけ情報を集めるわけではありません。単語ごとに、文の中のどの単語にどれだけ注目するかの割合を計算し、その割合に応じて情報を混ぜ合わせます。割合は単語のベクトルから計算するので、文が変われば割合も変わります。</p>
+    <figure class="fig">
+      <svg viewBox="0 0 400 204" role="img" aria-label="apple が注目する割合の例。the 5%、apple 自身 25%、computer 50%、was 5%、released 15%。">
+        <g class="attend"><path d="M34 52L200 158" stroke-width="1.5"/><path d="M100 52L200 158" stroke-width="7.5"/><path d="M186 52L200 158" stroke-width="15"/><path d="M262 52L200 158" stroke-width="1.5"/><path d="M340 52L200 158" stroke-width="4.5"/></g>
+        <g class="word" lang="en"><text x="34" y="20">the</text><text x="100" y="20">apple</text><text x="186" y="20">computer</text><text x="262" y="20">was</text><text x="340" y="20">released</text></g>
+        <text class="sub" x="34" y="42">5%</text><text class="sub" x="100" y="42">25%</text><text class="sub" x="186" y="42">50%</text><text class="sub" x="262" y="42">5%</text><text class="sub" x="340" y="42">15%</text>
+        <rect class="box" x="96" y="158" width="208" height="36" rx="6"/><text x="200" y="181"><tspan class="word" lang="en">apple</tspan> に集まる情報</text>
+      </svg>
+      <figcaption>割合は説明用の例で、BERT-tiny の実際の値ではありません。実際には、割合の違う Attention を各層で 2 組並行して計算します。実際の割合は、<a href="#context">「文脈で変わる」</a>で見られます。</figcaption>
+    </figure>
+    <p>この例では <i lang="en">computer</i> の情報が多く混ざるので、<i lang="en">apple</i> のベクトルはコンピュータに関係する方向へ動きます。</p>
+  </section>
+
+  <section id="context">
+    <h2>文脈で変わる</h2>
+    <p class="lead">同じ単語でも、BERT の中を進むにつれて周りの単語の影響を受け、ベクトルが変わっていきます。各段階でどの単語に近いかも表示します。調べたい単語をクリックしてください。</p>
+    <div class="status">モデルを読み込んでいます…</div>
+    <div class="tool" hidden>
+      <div class="examples" data-for="context"></div>
+      <div class="pair">
+        <div><label for="ctx-a">文 1</label><input id="ctx-a" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="ctx-a-tokens"></div></div>
+        <div><label for="ctx-b">文 2</label><input id="ctx-b" type="text" autocomplete="off" spellcheck="false" lang="en"><div class="tokens" id="ctx-b-tokens"></div></div>
+      </div>
+      <div id="ctx-out" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section id="map">
+    <h2>まとめて見る</h2>
     <p class="lead">単語や文を 1 行に 1 つずつ、12 行まで入力できます。</p>
-    <div class="examples" data-for="map"></div>
-    <div class="map-input">
-      <div><label for="map-text">単語または文</label><textarea id="map-text" rows="8" spellcheck="false" lang="en"></textarea></div>
-      <fieldset id="map-stage"><legend>どの段階のベクトルを使うか</legend></fieldset>
+    <div class="status">モデルを読み込んでいます…</div>
+    <div class="tool" hidden>
+      <div class="examples" data-for="map"></div>
+      <div class="map-input">
+        <div><label for="map-text">単語または文</label><textarea id="map-text" rows="8" spellcheck="false" lang="en"></textarea></div>
+        <fieldset id="map-stage"><legend>どの段階のベクトルを使うか</legend></fieldset>
+      </div>
+      <div id="map-out" aria-live="polite"></div>
     </div>
-    <div id="map-out" aria-live="polite"></div>
   </section>
 
-  <aside>
-    <h2>画像の見かた</h2>
-    <div class="legend"><span>負の値</span><i></i><span>正の値</span></div>
-    <ul>
-      <li>1 マスが 1 つの次元です。左上が次元 1、右下が次元 128 です。</li>
-      <li>隣り合うマスに意味のつながりはありません。形ではなく、同じ位置の色を見比べてください。</li>
-      <li>コサイン類似度は長さに左右されないので、長さをそろえてから色にしています。カーソルを合わせると、そろえる前の値が出ます。</li>
-      <li>複数のトークンに分かれる単語や文は、トークンの平均を 1 つのベクトルとして扱います。</li>
-    </ul>
-    <h2>4 つの段階</h2>
-    <dl>
-      <dt>単語そのもの</dt><dd>単語ごとに決まっているベクトル。どの文に出てきても同じです。</dd>
-      <dt>入力</dt><dd>文の何番目にあるかの情報を加え、値の大きさを整えたもの。</dd>
-      <dt>1 層後・2 層後</dt><dd>Transformer の層を通り、周りの単語の情報が混ざったもの。無関係な文同士でも類似度が高めに出るため、絶対値よりも他の組との差を見てください。</dd>
-    </dl>
-  </aside>
+  <section id="gpt">
+    <h2>注: BERT と GPT の違い</h2>
+    <p>BERT と GPT はどちらも Transformer を使いますが、学習するタスクが違います。BERT は主に、文章の一部を隠して元の単語を当てる<b>穴埋め</b>を学習しています。GPT は、それまでの文章から次の単語を当てる<b>続きの予測</b>を学習しています。</p>
+    <div class="callout">
+      <p class="reach-title">学習するタスクの例(「?」に入る単語を当てる)</p>
+      <div class="reach-row"><b>BERT</b><span class="reach-words" lang="en"><span class="token">the</span><span class="token">apple</span><span class="token blank">?</span><span class="token">was</span><span class="token">released</span></span><span class="note">前後の単語から穴を埋める</span></div>
+      <div class="reach-row"><b>GPT</b><span class="reach-words" lang="en"><span class="token">the</span><span class="token">apple</span><span class="token blank">?</span></span><span class="note">前の単語から続きを予測する</span></div>
+    </div>
+    <p>この違いから、影響する単語の範囲も変わります。穴埋めでは後ろの単語も手がかりになるため、BERT は前後両方の単語の影響をすべて計算します。続きの予測では、後ろの単語が見えると答えがわかってしまうため、GPT ではその単語自身とそれより前の単語しか影響しません。</p>
+    <div class="callout">
+      <p class="reach-title"><i lang="en">apple</i> のベクトルに影響する単語(破線の薄い単語は影響しない)</p>
+      <div class="reach-row"><b>BERT</b><span class="reach-words" lang="en"><span class="token">the</span><span class="token focus">apple</span><span class="token">computer</span><span class="token">was</span><span class="token">released</span></span><span class="note">後ろの computer も影響する</span></div>
+      <div class="reach-row"><b>GPT</b><span class="reach-words" lang="en"><span class="token">the</span><span class="token focus">apple</span><span class="token unseen">computer</span><span class="token unseen">was</span><span class="token unseen">released</span></span><span class="note">後ろの computer は影響しない</span></div>
+    </div>
+    <h3>GPT では語順が効きやすい</h3>
+    <p>GPT では、手がかりが後ろにあっても、前の単語のベクトルには反映されません。<i lang="en">The apple computer</i> の <i lang="en">apple</i> は、その時点では果物か会社か決められませんが、<i lang="en">The computer company Apple</i> の <i lang="en">Apple</i> なら、前の単語から会社だとわかります。そのため GPT に文章を渡すときは、前提や用語の定義を先に書くと、それを踏まえて後ろの文章が処理されます。</p>
+    <p>ただし、後ろに書いた情報が無視されるわけではありません。後ろの単語は前の単語をすべて参照でき、続きの予測にはそれまでの文章全体が使われます。</p>
+  </section>
+
+  <section id="why">
+    <h2>このサイトで BERT を使う理由</h2>
+    <p>現在の文章生成 AI では、GPT のように続きを予測するモデルが主流です。それでもこのサイトで BERT を採用したのは、語彙数と表現力に対してモデルのサイズが小さく、コストパフォーマンスがよいためです。</p>
+    <p>使っている BERT-tiny は、約 3 万語の語彙を持ちながら、パラメータは約 440 万個、ファイルは約 9 MB です。GPT-2 では、公開されている最小のモデルでもパラメータは約 1 億 2 千万個で、同じ形式(float16)なら約 250 MB になります。</p>
+    <p>BERT-tiny は大きなモデルほど細かい意味の違いを表せませんが、単語の近さや文脈による変化は、ブラウザの中だけで十分に観察できます。</p>
+  </section>
 </main>
 
 <footer>モデル: <a href="https://huggingface.co/google/bert_uncased_L-2_H-128_A-2">google/bert_uncased_L-2_H-128_A-2</a>(<a href="model/LICENSE">Apache License 2.0</a>)を float16 に変換して使用</footer>
 
 <script>
-  if (location.protocol === 'file:') document.getElementById('status').textContent =
+  if (location.protocol === 'file:') for (const el of document.querySelectorAll('.status')) el.textContent =
     'ファイルを直接開くと動きません。このフォルダで「python -m http.server」を実行し、http://localhost:8000 を開いてください。';
 </script>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js?v=2"></script>
 </body>
 </html>

@@ -57,7 +57,11 @@ export class Bert {
     this.table = this.w['embeddings.word_embeddings.weight'];
   }
 
-  /** @returns {Float32Array[]} [単語埋め込み, 入力, 1層後, 2層後]。それぞれ トークン数 × 128 */
+  /**
+   * layers: [単語埋め込み, 入力, 1層後, 2層後]。それぞれ トークン数 × 128
+   * attention: [層][ヘッド]。それぞれ トークン数 × トークン数 で、a 行 b 列は a が b に注目した割合
+   * @returns {{ layers: Float32Array[], attention: Float32Array[][] }}
+   */
   forward(ids) {
     const n = ids.length, W = this.w;
     const pos = W['embeddings.position_embeddings.weight'], type = W['embeddings.token_type_embeddings.weight'];
@@ -70,12 +74,17 @@ export class Bert {
       }
     }
     let x = addNorm(sum, null, n, W['embeddings.LayerNorm.weight'], W['embeddings.LayerNorm.bias']);
-    const out = [raw, x];
-    for (let l = 0; l < LAYERS; l++) out.push(x = this.layer(x, n, `encoder.layer.${l}.`));
-    return out;
+    const layers = [raw, x], attention = [];
+    for (let l = 0; l < LAYERS; l++) {
+      const heads = Array.from({ length: HEADS }, () => new Float32Array(n * n));
+      layers.push(x = this.layer(x, n, `encoder.layer.${l}.`, heads));
+      attention.push(heads);
+    }
+    return { layers, attention };
   }
 
-  layer(x, n, p) {
+  /** heads には、注目した割合を書き込む */
+  layer(x, n, p, heads) {
     const W = this.w;
     const dense = (v, name, i, o) => linear(v, n, i, o, W[`${p + name}.weight`], W[`${p + name}.bias`]);
     const norm = (v, res, name) => addNorm(v, res, n, W[`${p + name}.weight`], W[`${p + name}.bias`]);
@@ -95,7 +104,7 @@ export class Bert {
         }
         for (let b = 0; b < n; b++) total += score[b] = Math.exp(score[b] - max);
         for (let b = 0; b < n; b++) {
-          const s = score[b] / total;
+          const s = heads[h][a * n + b] = score[b] / total;
           for (let i = 0; i < HEAD_DIM; i++) ctx[a * DIM + ho + i] += s * v[b * DIM + ho + i];
         }
       }
